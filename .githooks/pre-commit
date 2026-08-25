@@ -1,0 +1,62 @@
+#!/bin/sh
+# pre-commit — 质量门禁：拒绝未通过 tester + quality-engineer 检查的提交
+# 注意：指纹算法必须与 .claude/agents/gitcommit.md 中的片段逐字一致
+set -u
+
+cd "$(git rev-parse --show-toplevel)" 2>/dev/null || exit 0
+
+GATE_DIR=".claude/gates"
+MARKER="$GATE_DIR/passed.json"
+TTL="${GATE_TTL:-3600}"
+
+# 合并/变基等非业务提交放行（门禁只针对普通开发提交）
+if [ -f .git/MERGE_HEAD ] || [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then
+  exit 0
+fi
+
+reject() {
+  echo ""
+  echo "⛔ 提交被拒绝：$1" >&2
+  echo "   请运行 /gitcommit 让 tester 与 quality-engineer 并行检查通过后再提交。" >&2
+  echo "   （紧急绕过：git commit --no-verify，不建议）" >&2
+  exit 1
+}
+
+compute_fingerprint() {
+  {
+    git -c core.quotepath=false status --porcelain | sed 's/^\(...\)//' | sort
+    git -c core.quotepath=false status --porcelain | sed 's/^\(...\)//' | while IFS= read -r f; do
+      case "$f" in *' -> '*) f="${f##* -> }" ;; esac
+      [ -f "$f" ] && sha256sum "$f"
+    done
+  } | sha256sum | awk '{ print $1 }'
+}
+
+# ① 标记存在性
+[ -f "$MARKER" ] || reject "未检测到质量门禁标记（$MARKER）。"
+
+# ② 解析标记（先压平换行，再 sed 取值，无 jq 依赖）
+JSON="$(tr -d '\n\r' < "$MARKER")"
+FP="$(printf '%s' "$JSON" | sed -n 's/.*"fingerprint"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+TS="$(printf '%s' "$JSON" | sed -n 's/.*"timestamp"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')"
+TEST_STATUS="$(printf '%s' "$JSON" | sed -n 's/.*"tests"[[:space:]]*:[[:space:]]*{[^}]*"status"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p')"
+QUALITY_STATUS="$(printf '%s' "$JSON" | sed -n 's/.*"quality"[[:space:]]*:[[:space:]]*{[^}]*"status"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p')"
+
+[ -n "$FP" ] || reject "标记文件格式无效（缺少 fingerprint），请重新运行 /gitcommit。"
+[ "$TEST_STATUS" = "pass" ] || reject "单元测试未通过，请重新运行 /gitcommit。"
+[ "$QUALITY_STATUS" = "pass" ] || reject "代码质量检查未通过，请重新运行 /gitcommit。"
+
+# ③ 新鲜度：时间戳 TTL
+if [ -n "$TS" ]; then
+  NOW="$(date +%s)"
+  if [ "$NOW" -lt "$TS" ] || [ $((NOW - TS)) -gt "$TTL" ]; then
+    reject "质量门禁标记已过期（超过 ${TTL} 秒），请重新运行 /gitcommit。"
+  fi
+fi
+
+# ④ 指纹比对（主防线）
+CURRENT="$(compute_fingerprint)"
+[ "$CURRENT" = "$FP" ] || reject "代码在质量检查后发生了变更，标记失效，请重新运行 /gitcommit。"
+
+echo "✅ 质量门禁通过（tester / quality-engineer 已确认）"
+exit 0

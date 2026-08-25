@@ -1,0 +1,5 @@
+#!/bin/sh
+# post-commit — 提交成功后清除门禁标记，防止同一标记被二次复用
+cd "$(git rev-parse --show-toplevel)" 2>/dev/null || exit 0
+rm -f .claude/gates/passed.json
+exit 0

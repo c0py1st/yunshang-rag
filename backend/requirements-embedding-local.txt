@@ -1,0 +1,4 @@
+# 可选：本地 CPU 嵌入（EMBEDDING_PROVIDER=local 时需要，torch 约 2GB）
+# Windows CPU 版安装: pip install torch --index-url https://download.pytorch.org/whl/cpu
+sentence-transformers>=3.0
+torch>=2.2
