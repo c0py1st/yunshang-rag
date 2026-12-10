@@ -24,3 +24,7 @@ frontend/.npm-cache/
 
 # 质量门禁标记（运行时产物，不入库；agents/skills/hooks 本体需入库）
 .claude/
+
+# 压测副本与压测输出（含数据库与本地 .env，不入库）
+backend-loadtest/
+scripts/loadtest/out/

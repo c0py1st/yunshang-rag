@@ -3,6 +3,15 @@
 基于 **LangChain** 的企业级 RAG 知识库问答系统，面向电商平台商品信息（商品参数、价格、售后政策、FAQ）。
 管理员在浏览器中上传/管理知识库文档，用户在浏览器中问答，回答**引用知识库片段**（角标 + 引用卡片）。
 
+## 界面预览
+
+| 知识库问答 | 管理端 |
+| --- | --- |
+| ![问答界面](docs/screenshots/chat.png) | ![管理端](docs/screenshots/admin.png) |
+
+问答页：SSE 流式输出，回答中的 `[1]` 角标对应下方引用卡片，可追溯到具体文档、工作表与商品行。
+管理端：文档上传、分块质检、解析状态与统计面板。
+
 ## 功能特性
 
 - 🔐 **用户系统**：注册 / 登录 / 修改密码 / JWT 轮换刷新；预置管理员 `admin`（首次登录强制改密）
@@ -100,6 +109,14 @@ frontend/src/
 data/       运行时数据：app.db / uploads/ / vector_store/（备份整个目录即可）
 ```
 
+## 测试
+
+```bash
+cd backend && .venv/Scripts/python.exe -m pytest tests/ -q
+```
+
+78 个用例，覆盖鉴权、混合检索、分块、引用、检索缓存与安全等模块；外部模型调用全部 mock，跑测试不需要 API Key。
+
 ## 数据备份
 
 停服后复制 `backend/data/` 目录即可完整备份（SQLite + 上传原文件 + Chroma 向量）。
@@ -118,3 +135,7 @@ data/       运行时数据：app.db / uploads/ / vector_store/（备份整个�
 - 上传文件扩展名白名单 + 大小限制（50MB）+ uuid 重命名落盘
 - admin 权限前后端双重校验（前端路由守卫 + 后端依赖注入）
 - 生产环境务必修改 `JWT_SECRET` 并关闭注册（`ALLOW_REGISTER=false`）
+
+## License
+
+MIT
