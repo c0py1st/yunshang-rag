@@ -35,8 +35,17 @@ class AsyncVectorStore:
             )
 
     async def add(self, ids: list[str], documents: list[str], metadatas: list[dict], embeddings: list[list[float]]) -> None:
-        async with self._write_lock:
-            await asyncio.to_thread(self._collection.add, ids=ids, documents=documents, metadatas=metadatas, embeddings=embeddings)
+        # Chroma 单次 add 有上限（约 5461 条，超出抛 ValueError），按批写入；锁按批获取
+        batch_size = 2000
+        for i in range(0, len(ids), batch_size):
+            async with self._write_lock:
+                await asyncio.to_thread(
+                    self._collection.add,
+                    ids=ids[i:i + batch_size],
+                    documents=documents[i:i + batch_size],
+                    metadatas=metadatas[i:i + batch_size],
+                    embeddings=embeddings[i:i + batch_size],
+                )
 
     async def delete_doc(self, doc_id: int) -> int:
         async with self._write_lock:

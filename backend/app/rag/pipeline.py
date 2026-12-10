@@ -104,6 +104,7 @@ class ChatPipeline:
         })
 
         # 4) 落用户消息（在调用 LLM 前，保证 UI 立即显示）
+        # 只 flush 不 commit：与助手消息合并为单次事务提交，降低 100 并发下的写锁竞争
         user_msg, next_seq = await self._persist_user_message(db, session, user, question)
         yield _sse("meta", {"session_id": session.id, "message_id": user_msg.id, "message_seq": next_seq})
 
@@ -179,17 +180,16 @@ class ChatPipeline:
             session.title = question[:20]
         session.message_count += 1
         session.last_message_at = utcnow()
-        await db.commit()
+        await db.flush()  # 只 flush 拿 id；commit 与助手消息合并（见 stream 步骤 7）
         await db.refresh(msg)
         return msg, seq
 
     async def _mark_user_message_failed(self, db: AsyncSession, user_msg: ChatMessage) -> None:
-        # 若生成失败但用户消息已落库，将其删除（保持会话一致性）
-        await db.delete(user_msg)
-        session = await db.get(ChatSession, user_msg.session_id)
-        if session:
-            session.message_count = max(session.message_count - 1, 0)
-        await db.commit()
+        # 若生成失败但用户消息已 flush 未提交：整体回滚（保持会话一致性，零残留写事务）
+        try:
+            await db.rollback()
+        except Exception:  # noqa: BLE001 - 回滚失败不阻断错误上报
+            logger.warning("回滚失败的消息流（用户消息未持久化）")
 
     async def _persist_pair(self, db, session, user, question, reply, cards):
         seq = session.message_count + 1

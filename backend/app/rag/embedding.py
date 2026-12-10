@@ -2,6 +2,7 @@
 
 Provider 均为同步实现（内部可批量），由异步层包 to_thread 调用。
 """
+import hashlib
 import logging
 from typing import Protocol
 
@@ -71,14 +72,51 @@ class LocalBgeEmbedding:
         return self.embed_texts([query])[0]
 
 
-class LocalBgeSmallEmbedding(LocalBgeEmbedding):
-    """别名：与配置 embedding_provider=local 匹配。"""
+class FixedVectorEmbedding:
+    """确定性哈希向量（压测/演示专用，零外部 API）。
+
+    用 jieba 分词 + token 哈希落入 64 维桶并计数、L2 归一化：
+    相同/相似文本 → 相近向量；完全确定性（无随机）。仅用于
+    EMBEDDING_PROVIDER=fixed 的隔离压测实例（Chroma 检索链路照常运行，
+    不消耗百炼额度）。生产环境严禁使用（无语义质量）。
+    """
+
+    def __init__(self, dim: int = 64):
+        self.model_name = f"fixed-{dim}"
+        self.dim = dim
+        self._token_cache: dict[str, int] = {}
+
+    def _token_hash(self, token: str) -> int:
+        if token not in self._token_cache:
+            self._token_cache[token] = int(hashlib.md5(token.encode("utf-8")).hexdigest(), 16)
+        return self._token_cache[token]
+
+    def _vec(self, text: str) -> list[float]:
+        import math
+
+        import jieba
+
+        vec = [0.0] * self.dim
+        for tok in jieba.cut_for_search(text):
+            if not tok.strip():
+                continue
+            vec[self._token_hash(tok) % self.dim] += 1.0
+        norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+        return [v / norm for v in vec]
+
+    def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        return [self._vec(t) for t in texts]
+
+    def embed_query(self, query: str) -> list[float]:
+        return self._vec(query)
 
 
 def create_embedding_provider() -> EmbeddingProvider:
     provider = settings.embedding_provider
     if provider == "local":
         return LocalBgeEmbedding()
+    if provider == "fixed":
+        return FixedVectorEmbedding()
     return DashScopeEmbedding(
         api_key=settings.dashscope_api_key,
         base_url=settings.dashscope_base_url,

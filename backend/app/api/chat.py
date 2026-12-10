@@ -58,20 +58,19 @@ async def chat_stream(body: ChatRequest, user: NormalUser, db: DbSession):
         if session is None or session.user_id != user.id:
             raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "会话不存在"})
 
-    # 独立 db session：SSE 长连接期间持有自己的会话（依赖注入的 session 在响应后关闭）
-    from ..core.db import SessionLocal
+    # 直接复用请求级会话：FastAPI 的 yield 依赖作用域覆盖 StreamingResponse 全程，
+    # SSE 流期间请求级 db 保持可用；不再新建会话（否则每流占 2 连接，连接池压力翻倍）。
 
     async def gen():
-        async with SessionLocal() as sse_db:
-            try:
-                async for event in _with_heartbeat(chat_pipeline.stream(sse_db, user, body.session_id, body.message.strip())):
-                    yield event
-            except asyncio.CancelledError:
-                logger.info("SSE 连接中断（客户端断开）")
-                raise
-            except Exception as exc:  # noqa: BLE001 - 流中异常兜底
-                logger.exception("流式问答异常: %s", exc)
-                yield f"event: error\ndata: {json.dumps({'code': 'INTERNAL', 'message': '服务异常，请稍后重试'}, ensure_ascii=False)}\n\n"
+        try:
+            async for event in _with_heartbeat(chat_pipeline.stream(db, user, body.session_id, body.message.strip())):
+                yield event
+        except asyncio.CancelledError:
+            logger.info("SSE 连接中断（客户端断开）")
+            raise
+        except Exception as exc:  # noqa: BLE001 - 流中异常兜底
+            logger.exception("流式问答异常: %s", exc)
+            yield f"event: error\ndata: {json.dumps({'code': 'INTERNAL', 'message': '服务异常，请稍后重试'}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers=SSE_HEADERS)
 

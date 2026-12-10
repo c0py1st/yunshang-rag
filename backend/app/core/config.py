@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 2000
     llm_max_concurrency: int = 3
 
-    embedding_provider: str = "dashscope"  # dashscope | local
+    embedding_provider: str = "dashscope"  # dashscope | local | fixed（压测专用）
     embedding_model: str = "text-embedding-v3"
     embedding_batch_size: int = 10  # 百炼 text-embedding-v3 单次 batch 上限 10
 
