@@ -117,6 +117,8 @@ cd backend && .venv/Scripts/python.exe -m pytest tests/ -q
 
 78 个用例，覆盖鉴权、混合检索、分块、引用、检索缓存与安全等模块；外部模型调用全部 mock，跑测试不需要 API Key。
 
+并发压测（100 并发 SSE）的方法与结果见 [`scripts/loadtest/README.md`](scripts/loadtest/README.md)。
+
 ## 数据备份
 
 停服后复制 `backend/data/` 目录即可完整备份（SQLite + 上传原文件 + Chroma 向量）。
